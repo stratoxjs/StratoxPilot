@@ -33,37 +33,36 @@ router.get('/', function() {
 
 // GET: example.se/#about 
 // REGULAR URI paths (example.se/about) are of course also supported!
-router.get('/about', function(vars, request, path) {
-    const page = vars[0].pop();
+router.get('/about', function(params, request, path) {
+    const page = params[0];
     console.log(`The current page is: ${page}`);
 });
 
 // GET: example.se/#articles/824/hello-world
-router.get('/articles/{id:[0-9]+}/{slug:[^/]+}', function(vars, request, path) {
-    const id = vars.id.pop();
-    const slug = vars.slug.pop();
+router.get('/articles/{id:[0-9]+}/{slug:[^/]+}', function(params, request, path) {
+    const id = params.id;
+    const slug = params.slug;
     console.log(`Article post ID is: ${id} and post slug is: ${slug}.`);
 });
 
 // POST: example.se/#post/contact
-router.post('/post/contact', function(vars, request, path) {
+router.post('/post/contact', function(params, request, path) {
     console.log(`Contact form catched with post:`, request.post);
 });
 
 // Will catch 404 and 405 HTTP Status Errors codes
 // Not required you can also handle it directly in the dispatcher
-router.get('[STATUS_ERROR]', function(vars, request, path, statusCode) {
-    if(statusCode === 404) {
-        console.log("404 Page not found", statusCode);
-    } else {
-        console.log("405 Method not allowed", statusCode);
-    }
+router.notFound(function(params, request, path, statusCode) {
+    console.log("404 Page not found", statusCode);
+});
+router.error(405, function(params, request, path, statusCode) {
+    console.log("405 Method not allowed", statusCode);
 });
 
 dispatcher.dispatcher(router, dispatcher.serverParams("fragment"), function(response, statusCode) {
     // response.controller is equal to what the routers second argument is being fed with.
     // You can add Ajax here if you wish to trigger a ajax call.
-    response.controller(response.vars, response.request, response.path, statusCode);
+    response.controller(response.params, response.request, response.path, statusCode);
 });
 // URI HASH: dispatcher.serverParams("fragment") // Fragment is HASH without "#" character.
 // URI PATH: dispatcher.serverParams("path") // Regular URI path
@@ -76,6 +75,7 @@ The dispatcher offers several configuration options to tailor its behavior to yo
 ```javascript
 const dispatcher = new Dispatcher({
     catchForms: false, // Toggle form submission catching
+    catchLinks: false, // Toggle link click catching
     root: "", // Set a root directory
     fragmentPrefix: "" // Define a prefix for hash/fragment navigation
 });
@@ -83,6 +83,7 @@ const dispatcher = new Dispatcher({
 
 ### Configuration Parameters
 - **catchForms (bool):** When set to `true`, enables the dispatcher to automatically intercept and route form submissions. This feature facilitates seamless integration of form-based navigation within your application.
+- **catchLinks (bool):** When set to `true`, a click on a link to the same site is routed through `navigateTo()` instead of loading a new page. Links with a `target` other than `_self`, a `download` attribute or a `data-pilot-ignore` attribute, links to other sites, in-page anchors (`#section`) and clicks with Ctrl, Cmd, Shift or Alt are left to the browser. See "Link navigation" below.
 - **root (string):** This parameter allows you to specify a root directory using an **absolute path**. This setting is crucial for defining where simulated or "pretty" URI paths begin. The necessity of this configuration depends on your specific deployment environment.
 - **fragmentPrefix (string):** This option lets you prepend a prefix to fragment or hash navigation calls. For instance, adding the "!" character means the URL's hash will be expected to appear as "#!your-hash", modifying the default behavior to accommodate specific routing schemes or to enhance compatibility with certain browsers or frameworks.
 
@@ -93,19 +94,19 @@ router.get(string pattern, mixed call);
 router.post(string pattern, mixed call);
 ```
 #### Arguments
-* **pattern (string):** This parameter expects a URI path in the form of a string, which may include regular expressions for more complex matching criteria.
+* **pattern (string):** This parameter expects a URI path in the form of a string. Regular expressions go inside curly brackets, `{...}`; everything else matches as written (see "How routes match").
 * **call (mixed):** This parameter can accept any data type, such as a callable, anonymous function, string, number, or boolean. However, it is most common to use a function. For the purposes of this guide, I use a regular callable function in my examples.
 
 ### A really Basic example
 ```javascript
 // Possible path: #about
-router.get('/about', function(vars, request, path) {
+router.get('/about', function(params, request, path) {
 });
 ```
 And you can of course **add multiple** paths.
 ```javascript
 // Possible path: #about/contact
-router.get('/about/contact', function(vars, request, path) {
+router.get('/about/contact', function(params, request, path) {
 });
 ```
 
@@ -113,34 +114,53 @@ router.get('/about/contact', function(vars, request, path) {
 To incorporate regular expressions in routing patterns, enclose the expression within **curly brackets: `{PATTERN}`**. This syntax allows for flexible and powerful URL matching based on specified patterns.
 ```javascript
 // Possible path: #about/location/stockholm
-router.get('/about/location/{[a-z]+}', function(vars, request, path) {
+router.get('/about/location/{[a-z]+}', function(params, request, path) {
 });
 ```
 ### Binding Router Patterns to a Key
 It is strongly advised to associate each URI path you wish to access with a specific **key**. This approach enhances the clarity and manageability of your route definitions.
 ```javascript
 // Possible path: #about/location/stockholm
-router.get('/{page:about}/location/{city:[^/]+}', function(vars, request, path) {
-    //vars.page[0] is expected to be "about"
-    //vars.city[0] is expected to be any string value (stockholm, denmark, new-york) from passed URI.
+router.get('/{page:about}/location/{city:[^/]+}', function(params, request, path) {
+    // params.page is "about"
+    // params.city is any value from the URI (stockholm, denmark, new-york)
 });
 ```
 You can also map an entire path to a **key**, allowing for more concise and organized route management.
 ```javascript
 // Possible path: #about/contact
-router.get('/{page:about/location}', function(vars, request, path) {
-    //vars.page[0] is expected to be "about"
-    //vars.page[1] is expected to be "location"
+router.get('/{page:about/location}', function(params, request, path) {
+    // params.page is "about/location"
 });
 ```
 ### Combining pattern with keywords
 Combining patterns with keywords e.g. (**post-**[0-9]+) enables you to create more expressive and versatile route definitions.
 ```javascript
 // Possible path: #articles/post-824/hello-world
-router.get('/articles/{id:post-[0-9]+}/{slug:[^/]+}', function(vars, request, path) {
-    //vars.id[0] is expected to be "post-824"
-    //vars.slug[0] is expected to be "hello-world"
+router.get('/articles/{id:post-[0-9]+}/{slug:[^/]+}', function(params, request, path) {
+    // params.id is "post-824"
+    // params.slug is "hello-world"
 });
+```
+
+### How routes match
+
+One rule decides which route handles a request:
+
+1. Routes are tried in the order you registered them. The **first** route that matches the **whole** path and accepts the request method wins (status 200).
+2. If no route does, but a route for another method matches the whole path, the status is **405**. Otherwise it is **404**.
+3. On 404 and 405 the controller is the one you set with `router.notFound()` or `router.error()` for that status; without one, your `[STATUS_ERROR]` route's; without either, `null` (see [Catch status errors](#catch-status-errors)). A route that matched only the start of the path is never used, and `path`, `params` and `vars` are empty.
+4. Text outside curly brackets matches **exactly** (after URL decoding): `/file.txt` matches only `/file.txt`, and `/c++` only `/c++`. Only `{...}` is a regular expression.
+5. A catch-all `{name:.+}` needs at least one segment: `/shop/{category:.+}` does not match `/shop`. Register `/shop` on its own if you want both.
+6. The path is split on `/` before it is URL decoded, so an encoded slash (`%2F`) stays inside its segment: `/a%2Fb` is one segment, `a/b`. It does not match `/{name:[^/]+}`, and `/{name:.+}` gives `params.name === 'a/b'`.
+
+Because the first match wins, a second route with the same pattern and method could never be reached, so registering one throws an error (`Argument 2 (pattern: /about) already exists for GET.`). The same pattern for another method is fine. Patterns are compared as written: `/{id:[0-9]+}` and `/{number:[0-9]+}` are both accepted, and the first one wins.
+
+Register specific routes before general ones:
+
+```javascript
+router.get('/about', aboutPage);          // matches /about
+router.get('/{page:[a-z]+}', anyPage);    // matches every other single lowercase word
 ```
 
 ### Handling Unlimited Nested Paths
@@ -150,29 +170,45 @@ To accommodate an unlimited number of nested paths within your routing configura
 ```javascript
 // Example of accessing a single category: #shop/furniture
 // Example of accessing multiple nested categories: #shop/furniture/sofas/chesterfield
-router.get('/shop/{category:.+}', function(vars, request, path) {
-    // Retrieves the last category segment from the path
-    const category = vars.category.pop();
+router.get('/shop/{category:.+}', function(params, request, path) {
+    // params.category is "furniture" or "furniture/sofas/chesterfield"; the last part is the current category
+    const category = params.category.split('/').pop();
     console.log(`The current category is: ${category}`);
 });
 ```
 
-This approach allows for the dynamic handling of deeply nested routes under a common parent path, offering flexibility in how URLs are structured and processed.
+This approach allows for the dynamic handling of deeply nested routes under a common parent path, offering flexibility in how URLs are structured and processed. The catch-all needs at least one segment, so `#shop` on its own is a 404 unless you also register `/shop`.
 
 ### Optional URI Paths
 To define one or more optional URI paths, enclose the path segment (excluding the slash) in brackets followed by a question mark, for example: **/(PATH_NAME)?**. This syntax allows for flexibility in route matching by making certain path segments non-mandatory.
 ```javascript
 // Possible path: #articles
 // Possible path: #articles/post-824/hello-world
-router.get('/articles/({id:post-[0-9]+})?/({slug:[^/]+})?', function(vars, request, path) {
+router.get('/articles/({id:post-[0-9]+})?/({slug:[^/]+})?', function(params, request, path) {
 });
 ```
 It's important to note that you should not enclose the **leading slash** in brackets. The leading slash is automatically excluded from the pattern, ensuring the correct interpretation of the route.
 
 ### Catch status errors
-There is an optional and special router pattern that let's you catch HTTP Status Errors with in a router.
+When no route answers a request, the dispatcher gives status 404 (Not Found) or 405 (Method Not Allowed, see [How routes match](#how-routes-match)). You can give each status its own controller. Both are optional; without one, `response.controller` is `null` and you can handle the status in the dispatcher instead.
 ```javascript
-router.get('[STATUS_ERROR]', function(vars, request, path, statusCode) {
+// 404: no route matches the path
+router.notFound(function(params, request, path, statusCode) {
+    console.log("404 Page not found", statusCode);
+});
+
+// 405: a route matches the path, but not with this request method
+router.error(405, function(params, request, path, statusCode) {
+    console.log("405 Method not allowed", statusCode);
+});
+```
+* `router.notFound(controller, config)` is the same as `router.error(404, controller, config)`.
+* `router.error(status, controller, config)` takes 404 or 405; any other status throws an error.
+* They answer every request method (GET, POST, PUT, DELETE), and it does not matter where you register them. Registering a status again replaces its controller.
+
+The older special pattern `[STATUS_ERROR]` still works. It catches every error status that has no controller of its own:
+```javascript
+router.get('[STATUS_ERROR]', function(params, request, path, statusCode) {
     if(statusCode === 404) {
         console.log("404 Page not found", statusCode);
     } else {
@@ -229,7 +265,7 @@ The "dispatch" argument expects a callable function to process the match result,
 Below is an excerpt from the example at the start of the guide:
 ```javascript
 dispatcher.dispatcher(router, dispatcher.serverParams("fragment"), function(response, statusCode) {
-    response.controller(response.vars, response.request, response.path, statusCode);
+    response.controller(response.params, response.request, response.path, statusCode);
 });
 ```
 
@@ -241,12 +277,18 @@ The response structure, as illustrated with the router pattern `"/{page:product}
     "verb": "GET",
     "status": 200,
     "path": ["product", "72", "chesterfield"],
-    "vars": {
+    "params": {
         "page": "product",
         "id": "72",
         "slug": "chesterfield"
     },
+    "vars": {
+        "page": ["product"],
+        "id": ["72"],
+        "slug": ["chesterfield"]
+    },
     "form": {},
+    "fromHistory": false,
     "request": {
         "get": "URLSearchParams",
         "post": {}
@@ -256,8 +298,17 @@ The response structure, as illustrated with the router pattern `"/{page:product}
 - **verb:** The HTTP method (GET or POST).
 - **status:** The HTTP status code (200, 404, or 405).
 - **path:** The URI path as an array.
-- **vars:** An object mapping path segments to keys.
+- **params:** The matched parts by key, each one plain string: URL-decoded and not HTML-escaped, so escape it when you
+  write it into HTML (stratox does this by default). A part that spans several segments, such as a catch-all, is joined
+  with `/`. Unnamed `{regex}` parts and plain segments are keyed by position: `params[0]` is the first segment. Empty
+  on 404 and 405.
+- **vars:** The older form of `params`, kept for existing code: each value is an array of the matched segments,
+  HTML-escaped (`&` becomes `&amp;`); unnamed `{regex}` parts are keyed `""`. Prefer `params`.
 - **form:** Captures submitted DOM form elements.
+- **fromHistory:** `true` when the browser fired the dispatch with its own popstate event: Back, Forward, or a link
+  that only changes the hash. Back or Forward to a page reached by `postTo`, `putTo` or a caught form dispatches that
+  POST or PUT again with the same data; a controller can check `fromHistory` to skip side effects such as sending
+  the data a second time. `false` for `navigateTo`, `postTo`, caught forms and state updates.
 - **request.get:** An instance of URLSearchParams for GET requests.
 - **request.post:** An object with expected postdata
 
@@ -285,9 +336,9 @@ dispatcher.navigateTo("#articles/824/hello-world", { test: "A get request" });
 The above navigation will trigger the result for the matching router:
 ```javascript
 // GET: example.se/?test=A+get+request#articles/824/hello-world
-router.get('/articles/{id:[0-9]+}/{slug:[^/]+}', function(vars, request, path) {
-    const id = vars.id.pop();
-    const slug = vars.slug.pop();
+router.get('/articles/{id:[0-9]+}/{slug:[^/]+}', function(params, request, path) {
+    const id = params.id;
+    const slug = params.slug;
     const test = request.get.get("test"); // Get the query string/get request "test"
     console.log(`Article ID: ${id}, Slug: ${slug} and GET Request ${test}.`);
 });
@@ -308,11 +359,28 @@ dispatcher.postTo("#post/contact", { firstname: "John", lastname: "Doe" });
 The above post will trigger the result for the matching router:
 ```javascript
 // POST: example.se/#post/contact
-router.post('/post/contact', function(vars, request, path) {
+router.post('/post/contact', function(params, request, path) {
     const firstname = request.post.firstname;
     const lastname = request.post.lastname;
     console.log(`The post request, first name: ${firstname}, last name: ${lastname}`);
 });
+```
+
+## Link navigation
+
+With `catchLinks: true`, ordinary links navigate through the dispatcher, so you do not need your own click handler:
+
+```javascript
+const dispatcher = new Dispatcher({
+    catchLinks: true
+});
+```
+
+```html
+<a href="/about">About</a>                        <!-- routed, no page load -->
+<a href="/search?q=sofa">Search</a>               <!-- routed; request.get has q=sofa -->
+<a href="/report.pdf" download>Report</a>         <!-- left to the browser -->
+<a href="/legacy" data-pilot-ignore>Old page</a>   <!-- left to the browser -->
 ```
 
 ## Form submission
@@ -333,7 +401,7 @@ Next, define the routes that will handle form submissions. For example, to handl
 
 ```javascript
 // POST: example.se/#post/contact
-router.post('/post/contact', function(vars, request, path) {
+router.post('/post/contact', function(params, request, path) {
     console.log('Contact form posted with form request:', request.post);
 });
 ```
